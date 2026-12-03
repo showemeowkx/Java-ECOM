@@ -4,9 +4,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 
+import java.time.Duration;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.hamcrest.Matchers.startsWith;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -27,8 +29,8 @@ class OrderApiIT extends AbstractApiIT {
     }
 
     @Test
-    void place_shouldReturn202WithLocationAndLeaveSavingToTheConsumer() throws Exception {
-        String body = postJson("/api/orders", "{\"customerCatName\":\" Barsik \",\"items\":" + items(milk, 2, yarn, 3) + "}")
+    void place_shouldReturn202AndConsumerShouldSaveTheOrderFromKafka() throws Exception {
+        String location = postJson("/api/orders", "{\"customerCatName\":\" Barsik \",\"items\":" + items(milk, 2, yarn, 3) + "}")
                 .andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.orderNumber").isString())
                 .andExpect(jsonPath("$.customerCatName").value("Barsik"))
@@ -40,7 +42,16 @@ class OrderApiIT extends AbstractApiIT {
                 .andExpect(jsonPath("$.totalAmount").value(121.00))
                 .andReturn().getResponse().getHeader("Location");
 
-        assertThat(body).matches("http://localhost/api/orders/[0-9a-f-]{36}");
+        assertThat(location).matches("http://localhost/api/orders/[0-9a-f-]{36}");
+        String number = location.substring(location.lastIndexOf('/') + 1);
+
+        await().atMost(Duration.ofSeconds(15)).untilAsserted(() ->
+                mockMvc.perform(get("/api/orders/" + number))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.status").value("NEW"))
+                        .andExpect(jsonPath("$.customerCatName").value("Barsik"))
+                        .andExpect(jsonPath("$.totalAmount").value(121.00)));
+        assertThat(count("order_item")).isEqualTo(2);
     }
 
     @Test

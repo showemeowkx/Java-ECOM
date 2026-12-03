@@ -5,6 +5,7 @@ import market.cosmocats.api.application.dto.OrderPlacedResp;
 import market.cosmocats.api.application.dto.OrderReq;
 import market.cosmocats.api.application.dto.OrderResp;
 import market.cosmocats.api.application.exception.ConflictException;
+import market.cosmocats.api.application.exception.OrderEventRejectedException;
 import market.cosmocats.api.application.exception.ResourceNotFoundException;
 import market.cosmocats.api.application.mapper.OrderEventMapper;
 import market.cosmocats.api.application.mapper.OrderMapper;
@@ -14,6 +15,7 @@ import market.cosmocats.api.domain.Order;
 import market.cosmocats.api.domain.OrderStatus;
 import market.cosmocats.api.domain.Product;
 import market.cosmocats.api.messaging.OrderProducer;
+import market.cosmocats.api.messaging.avro.OrderLine;
 import market.cosmocats.api.messaging.avro.OrderPlacedEvent;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -74,6 +76,33 @@ public class OrderService {
         return orderEventMapper.toResp(event);
     }
 
+    /**
+     * Stores the order described by an order-placed event. Idempotent: an event for an order
+     * that already exists (Kafka redelivery) is skipped.
+     *
+     * @return true if the order was stored, false if it already existed
+     */
+    @Transactional
+    public boolean saveOrder(OrderPlacedEvent event) {
+        UUID orderNumber = parseOrderNumber(event.getOrderNumber());
+        if (orderRepository.findByNaturalId(orderNumber).isPresent()) {
+            return false;
+        }
+        if (event.getItems().isEmpty()) {
+            throw new OrderEventRejectedException("Order " + orderNumber + " has no items");
+        }
+
+        Set<Long> ids = event.getItems().stream().map(OrderLine::getProductId).collect(Collectors.toSet());
+        Map<Long, Product> products = loadProducts(ids);
+        List<Long> missing = missingIds(ids, products);
+        if (!missing.isEmpty()) {
+            throw new OrderEventRejectedException("Order " + orderNumber + " references unknown products: " + missing);
+        }
+
+        orderRepository.saveAndFlush(orderEventMapper.toEntity(event, orderNumber, products));
+        return true;
+    }
+
     public List<OrderResp> getAllOrders() {
         return orderRepository.findAllByOrderByCreatedAtDesc().stream()
                 .map(orderMapper::toDto)
@@ -103,14 +132,29 @@ public class OrderService {
 
     private Map<Long, Product> findProducts(List<OrderItemReq> items) {
         Set<Long> ids = items.stream().map(i -> i.productId).collect(Collectors.toSet());
-        Map<Long, Product> found = productRepository.findAllById(ids).stream()
-                .collect(Collectors.toMap(Product::getId, Function.identity()));
-
-        List<Long> missing = ids.stream().filter(id -> !found.containsKey(id)).sorted().toList();
+        Map<Long, Product> found = loadProducts(ids);
+        List<Long> missing = missingIds(ids, found);
         if (!missing.isEmpty()) {
             throw new ResourceNotFoundException("Products not found: " + missing);
         }
         return found;
+    }
+
+    private Map<Long, Product> loadProducts(Set<Long> ids) {
+        return productRepository.findAllById(ids).stream()
+                .collect(Collectors.toMap(Product::getId, Function.identity()));
+    }
+
+    private static List<Long> missingIds(Set<Long> ids, Map<Long, Product> found) {
+        return ids.stream().filter(id -> !found.containsKey(id)).sorted().toList();
+    }
+
+    private static UUID parseOrderNumber(String value) {
+        try {
+            return UUID.fromString(value);
+        } catch (IllegalArgumentException e) {
+            throw new OrderEventRejectedException("Order number '" + value + "' is not a UUID");
+        }
     }
 
     private Order findOrder(UUID orderNumber) {

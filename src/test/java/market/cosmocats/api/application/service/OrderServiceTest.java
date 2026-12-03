@@ -5,6 +5,7 @@ import market.cosmocats.api.application.dto.OrderPlacedResp;
 import market.cosmocats.api.application.dto.OrderReq;
 import market.cosmocats.api.application.dto.OrderResp;
 import market.cosmocats.api.application.exception.ConflictException;
+import market.cosmocats.api.application.exception.OrderEventRejectedException;
 import market.cosmocats.api.application.exception.OrderPublishingException;
 import market.cosmocats.api.application.exception.ResourceNotFoundException;
 import market.cosmocats.api.application.mapper.OrderEventMapper;
@@ -146,6 +147,94 @@ class OrderServiceTest {
 
             assertThatThrownBy(() -> orderService.placeOrder(req(item(1L, 1))))
                     .isInstanceOf(OrderPublishingException.class);
+        }
+    }
+
+    @Nested
+    @DisplayName("saveOrder (from order-placed event)")
+    class SaveOrder {
+
+        private final UUID number = UUID.fromString("0a662d45-d0c3-46bd-8eba-18eca4e07cf9");
+
+        @Test
+        void shouldStoreOrderWithEventTimeAndEventPrices() {
+            when(orderRepository.findByNaturalId(number)).thenReturn(Optional.empty());
+            when(productRepository.findAllById(anyCollection())).thenReturn(List.of(milk, toy));
+
+            boolean saved = orderService.saveOrder(event(number.toString(), line(1L, 2, "40.00"), line(2L, 1, "10.00")));
+
+            assertThat(saved).isTrue();
+            ArgumentCaptor<Order> captor = ArgumentCaptor.forClass(Order.class);
+            verify(orderRepository).saveAndFlush(captor.capture());
+            Order order = captor.getValue();
+            assertThat(order.getOrderNumber()).isEqualTo(number);
+            assertThat(order.getCustomerCatName()).isEqualTo("Barsik");
+            assertThat(order.getCreatedAt()).isEqualTo(NOW);
+            assertThat(order.getStatus()).isEqualTo(OrderStatus.NEW);
+            assertThat(order.getItems())
+                    .extracting(i -> i.getProduct().getId(), OrderItem::getQuantity, i -> i.getUnitPrice().toPlainString())
+                    .containsExactly(tuple(1L, 2, "40.00"), tuple(2L, 1, "10.00"));
+            assertThat(order.getItems()).allSatisfy(i -> assertThat(i.getOrder()).isSameAs(order));
+            assertThat(order.getTotalAmount()).isEqualByComparingTo("90.00");
+        }
+
+        @Test
+        void shouldSkipEventForAlreadySavedOrder() {
+            when(orderRepository.findByNaturalId(number)).thenReturn(Optional.of(buildOrder(number, OrderStatus.PAID)));
+
+            boolean saved = orderService.saveOrder(event(number.toString(), line(1L, 1, "45.50")));
+
+            assertThat(saved).isFalse();
+            verify(orderRepository, never()).saveAndFlush(any());
+            verifyNoInteractions(productRepository);
+        }
+
+        @Test
+        void shouldRejectEventWithUnknownProducts() {
+            when(orderRepository.findByNaturalId(number)).thenReturn(Optional.empty());
+            when(productRepository.findAllById(anyCollection())).thenReturn(List.of(milk));
+
+            assertThatThrownBy(() -> orderService.saveOrder(event(number.toString(),
+                    line(1L, 1, "45.50"), line(99L, 1, "1.00"), line(98L, 1, "1.00"))))
+                    .isInstanceOf(OrderEventRejectedException.class)
+                    .hasMessage("Order " + number + " references unknown products: [98, 99]");
+            verify(orderRepository, never()).saveAndFlush(any());
+        }
+
+        @Test
+        void shouldRejectEventWithoutItems() {
+            when(orderRepository.findByNaturalId(number)).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> orderService.saveOrder(event(number.toString())))
+                    .isInstanceOf(OrderEventRejectedException.class)
+                    .hasMessage("Order " + number + " has no items");
+        }
+
+        @Test
+        void shouldRejectEventWithMalformedOrderNumber() {
+            assertThatThrownBy(() -> orderService.saveOrder(event("not-a-uuid", line(1L, 1, "45.50"))))
+                    .isInstanceOf(OrderEventRejectedException.class)
+                    .hasMessage("Order number 'not-a-uuid' is not a UUID");
+            verifyNoInteractions(orderRepository);
+        }
+
+        private OrderPlacedEvent event(String orderNumber, OrderLine... lines) {
+            return OrderPlacedEvent.newBuilder()
+                    .setOrderNumber(orderNumber)
+                    .setCustomerCatName("Barsik")
+                    .setPlacedAt(NOW)
+                    .setItems(List.of(lines))
+                    .setTotalAmount(new BigDecimal("0.00"))
+                    .build();
+        }
+
+        private OrderLine line(long productId, int quantity, String unitPrice) {
+            return OrderLine.newBuilder()
+                    .setProductId(productId)
+                    .setProductName("ignored")
+                    .setQuantity(quantity)
+                    .setUnitPrice(new BigDecimal(unitPrice))
+                    .build();
         }
     }
 

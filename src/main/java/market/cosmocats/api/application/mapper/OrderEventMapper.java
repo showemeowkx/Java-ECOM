@@ -3,6 +3,9 @@ package market.cosmocats.api.application.mapper;
 import market.cosmocats.api.application.dto.OrderItemReq;
 import market.cosmocats.api.application.dto.OrderItemResp;
 import market.cosmocats.api.application.dto.OrderPlacedResp;
+import market.cosmocats.api.domain.Order;
+import market.cosmocats.api.domain.OrderItem;
+import market.cosmocats.api.domain.OrderStatus;
 import market.cosmocats.api.domain.Product;
 import market.cosmocats.api.messaging.avro.OrderLine;
 import market.cosmocats.api.messaging.avro.OrderPlacedEvent;
@@ -47,6 +50,26 @@ public class OrderEventMapper {
         resp.items = event.getItems().stream().map(OrderEventMapper::toItemResp).toList();
         resp.totalAmount = event.getTotalAmount();
         return resp;
+    }
+
+    /**
+     * Rebuilds the order from the event: the event is the source of truth, so the order keeps
+     * the cat's placement time and the prices the cat saw, not today's prices.
+     */
+    public Order toEntity(OrderPlacedEvent event, UUID orderNumber, Map<Long, Product> products) {
+        Order order = new Order();
+        order.setOrderNumber(orderNumber);
+        order.setCustomerCatName(event.getCustomerCatName());
+        order.setCreatedAt(event.getPlacedAt());
+        order.setStatus(OrderStatus.NEW);
+        for (OrderLine line : event.getItems()) {
+            OrderItem item = new OrderItem();
+            item.setProduct(products.get(line.getProductId()));
+            item.setQuantity(line.getQuantity());
+            item.setUnitPrice(line.getUnitPrice());
+            order.addItem(item);
+        }
+        return order;
     }
 
     private static OrderLine toLine(OrderItemReq item, Product product) {
