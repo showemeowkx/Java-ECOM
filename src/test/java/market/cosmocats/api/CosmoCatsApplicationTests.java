@@ -20,7 +20,7 @@ class CosmoCatsApplicationTests {
         Integer changesets = jdbcTemplate.queryForObject("SELECT count(*) FROM databasechangelog", Integer.class);
         Integer seeded = jdbcTemplate.queryForObject("SELECT count(*) FROM category", Integer.class);
 
-        assertThat(changesets).isEqualTo(9);
+        assertThat(changesets).isEqualTo(10);
         assertThat(seeded).isZero();
     }
 }

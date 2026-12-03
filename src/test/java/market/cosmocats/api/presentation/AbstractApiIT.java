@@ -46,7 +46,7 @@ abstract class AbstractApiIT {
     }
 
     protected String createOrder(String itemsJson) throws Exception {
-        String body = postJson("/api/orders", "{\"items\":" + itemsJson + "}")
+        String body = postJson("/api/orders", "{\"customerCatName\":\"Barsik\",\"items\":" + itemsJson + "}")
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
         return JsonPath.read(body, "$.orderNumber");

@@ -37,6 +37,7 @@ abstract class AbstractRepositoryIT {
 
     protected Order order(OrderStatus status, Instant createdAt, Object... productAndQuantity) {
         Order order = new Order();
+        order.setCustomerCatName("Barsik");
         order.setStatus(status);
         order.setCreatedAt(createdAt);
         for (int i = 0; i < productAndQuantity.length; i += 2) {

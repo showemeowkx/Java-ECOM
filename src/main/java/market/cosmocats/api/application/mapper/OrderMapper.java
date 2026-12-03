@@ -12,6 +12,7 @@ public class OrderMapper {
     public OrderResp toDto(Order order) {
         OrderResp resp = new OrderResp();
         resp.orderNumber = order.getOrderNumber();
+        resp.customerCatName = order.getCustomerCatName();
         resp.status = order.getStatus();
         resp.createdAt = order.getCreatedAt();
         resp.items = order.getItems().stream().map(this::toDto).toList();

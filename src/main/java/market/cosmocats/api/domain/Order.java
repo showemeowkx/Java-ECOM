@@ -40,6 +40,9 @@ public class Order {
     @Column(name = "order_number", nullable = false, unique = true, updatable = false)
     private UUID orderNumber;
 
+    @Column(name = "customer_cat_name", nullable = false, length = 100)
+    private String customerCatName;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 20)
     private OrderStatus status;

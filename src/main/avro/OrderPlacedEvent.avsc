@@ -1,0 +1,47 @@
+{
+  "type": "record",
+  "name": "OrderPlacedEvent",
+  "namespace": "market.cosmocats.api.messaging.avro",
+  "doc": "Published to the order-placed topic when a cosmic cat places an order.",
+  "fields": [
+    {
+      "name": "orderNumber",
+      "type": "string",
+      "doc": "Natural id of the order (UUID); also the Kafka message key."
+    },
+    {
+      "name": "customerCatName",
+      "type": "string",
+      "doc": "Name of the cosmic cat who placed the order."
+    },
+    {
+      "name": "placedAt",
+      "type": { "type": "long", "logicalType": "timestamp-micros" },
+      "doc": "When the order was placed, UTC, microsecond precision."
+    },
+    {
+      "name": "items",
+      "type": {
+        "type": "array",
+        "items": {
+          "type": "record",
+          "name": "OrderLine",
+          "fields": [
+            { "name": "productId", "type": "long" },
+            { "name": "productName", "type": "string" },
+            { "name": "quantity", "type": "int" },
+            {
+              "name": "unitPrice",
+              "type": { "type": "bytes", "logicalType": "decimal", "precision": 12, "scale": 2 },
+              "doc": "Product price at the moment the order was placed."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "totalAmount",
+      "type": { "type": "bytes", "logicalType": "decimal", "precision": 12, "scale": 2 }
+    }
+  ]
+}

@@ -46,6 +46,7 @@ public class OrderService {
         Map<Long, Product> products = findProducts(req.items);
 
         Order order = new Order();
+        order.setCustomerCatName(req.customerCatName.trim());
         for (OrderItemReq itemReq : req.items) {
             Product product = products.get(itemReq.productId);
             OrderItem item = new OrderItem();

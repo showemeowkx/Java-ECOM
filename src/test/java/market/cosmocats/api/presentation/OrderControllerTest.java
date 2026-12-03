@@ -52,10 +52,11 @@ class OrderControllerTest {
 
         mockMvc.perform(post(ORDERS_URL)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"items\":[{\"productId\":1,\"quantity\":2}]}"))
+                        .content("{\"customerCatName\":\"Barsik\",\"items\":[{\"productId\":1,\"quantity\":2}]}"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.orderNumber").value(ORDER_NUMBER.toString()))
                 .andExpect(jsonPath("$.status").value("NEW"))
+                .andExpect(jsonPath("$.customerCatName").value("Barsik"))
                 .andExpect(jsonPath("$.createdAt").value("2026-11-18T21:05:45.804603Z"))
                 .andExpect(jsonPath("$.items[0].productName").value("Cosmic Milk"))
                 .andExpect(jsonPath("$.totalAmount").value(91.00));
@@ -63,12 +64,15 @@ class OrderControllerTest {
 
     @ParameterizedTest(name = "{0}")
     @CsvSource(delimiter = '|', value = {
-            "no items      | {}                                         | Order must contain at least one item",
-            "empty items   | {\"items\":[]}                             | Order must contain at least one item",
-            "no product id | {\"items\":[{\"quantity\":1}]}             | Field 'items[0].productId' Product ID is required",
-            "no quantity   | {\"items\":[{\"productId\":1}]}            | Field 'items[0].quantity' Quantity is required",
-            "zero quantity | {\"items\":[{\"productId\":1,\"quantity\":0}]}    | Quantity must be at least 1",
-            "huge quantity | {\"items\":[{\"productId\":1,\"quantity\":1001}]} | Quantity must be at most 1000"
+            "no items      | {\"customerCatName\":\"Barsik\"}           | Order must contain at least one item",
+            "no cat name   | {\"items\":[{\"productId\":1,\"quantity\":1}]}                          | Customer cat name is required",
+            "blank cat     | {\"customerCatName\":\" \",\"items\":[{\"productId\":1,\"quantity\":1}]} | Customer cat name is required",
+            "long cat name | {\"customerCatName\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"items\":[{\"productId\":1,\"quantity\":1}]} | at most 100 chars",
+            "empty items   | {\"customerCatName\":\"Barsik\",\"items\":[]}                             | Order must contain at least one item",
+            "no product id | {\"customerCatName\":\"Barsik\",\"items\":[{\"quantity\":1}]}             | Field 'items[0].productId' Product ID is required",
+            "no quantity   | {\"customerCatName\":\"Barsik\",\"items\":[{\"productId\":1}]}            | Field 'items[0].quantity' Quantity is required",
+            "zero quantity | {\"customerCatName\":\"Barsik\",\"items\":[{\"productId\":1,\"quantity\":0}]}    | Quantity must be at least 1",
+            "huge quantity | {\"customerCatName\":\"Barsik\",\"items\":[{\"productId\":1,\"quantity\":1001}]} | Quantity must be at most 1000"
     })
     void createOrder_shouldReturn400ForInvalidBody(String scenario, String body, String expectedError) throws Exception {
         mockMvc.perform(post(ORDERS_URL).contentType(MediaType.APPLICATION_JSON).content(body))
@@ -86,7 +90,7 @@ class OrderControllerTest {
 
         mockMvc.perform(post(ORDERS_URL)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"items\":[{\"productId\":99,\"quantity\":1}]}"))
+                        .content("{\"customerCatName\":\"Barsik\",\"items\":[{\"productId\":99,\"quantity\":1}]}"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.detail").value("Products not found: [99]"));
     }
@@ -200,6 +204,7 @@ class OrderControllerTest {
 
         OrderResp resp = new OrderResp();
         resp.orderNumber = ORDER_NUMBER;
+        resp.customerCatName = "Barsik";
         resp.status = status;
         resp.createdAt = Instant.parse("2026-11-18T21:05:45.804603Z");
         resp.items = List.of(item);

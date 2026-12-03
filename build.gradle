@@ -27,8 +27,14 @@ ext {
     minimumCoveragePerFile = 0.9
     filesExcludedFromCoverage = [
             "**/*CosmoCatsApplication.*",
-            "**/config/*Configuration.*"
+            "**/config/*Configuration.*",
+            "**/messaging/avro/**"
     ]
+}
+
+avro {
+    stringType = "String"
+    fieldVisibility = "PRIVATE"
 }
 
 configurations {

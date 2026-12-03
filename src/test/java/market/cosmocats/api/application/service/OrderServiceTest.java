@@ -87,12 +87,14 @@ class OrderServiceTest {
             ArgumentCaptor<Order> captor = ArgumentCaptor.forClass(Order.class);
             verify(orderRepository).saveAndFlush(captor.capture());
             Order saved = captor.getValue();
+            assertThat(saved.getCustomerCatName()).isEqualTo("Barsik");
             assertThat(saved.getItems()).hasSize(2);
             assertThat(saved.getItems()).allSatisfy(i -> assertThat(i.getOrder()).isSameAs(saved));
             assertThat(saved.getItems().get(0).getUnitPrice()).isEqualByComparingTo("45.50");
 
             assertThat(resp.orderNumber).isEqualTo(ORDER_NUMBER);
             assertThat(resp.status).isEqualTo(OrderStatus.NEW);
+            assertThat(resp.customerCatName).isEqualTo("Barsik");
             assertThat(resp.items).extracting(i -> i.productName).containsExactly("Cosmic Milk", "Star Toy");
             assertThat(resp.items.get(0).lineTotal).isEqualByComparingTo("91.00");
             assertThat(resp.totalAmount).isEqualByComparingTo("121.00");
@@ -202,6 +204,7 @@ class OrderServiceTest {
 
     private static OrderReq req(OrderItemReq... items) {
         OrderReq req = new OrderReq();
+        req.customerCatName = "  Barsik  ";
         req.items = List.of(items);
         return req;
     }
@@ -225,6 +228,7 @@ class OrderServiceTest {
     private Order buildOrder(UUID orderNumber, OrderStatus status) {
         Order order = new Order();
         order.setOrderNumber(orderNumber);
+        order.setCustomerCatName("Barsik");
         order.setStatus(status);
         order.setCreatedAt(Instant.now());
         OrderItem item = new OrderItem();

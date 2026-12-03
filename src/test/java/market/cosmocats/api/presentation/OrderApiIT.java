@@ -28,10 +28,11 @@ class OrderApiIT extends AbstractApiIT {
 
     @Test
     void create_shouldPersistOrderWithItemsAndReturnNaturalId() throws Exception {
-        postJson("/api/orders", "{\"items\":" + items(milk, 2, yarn, 3) + "}")
+        postJson("/api/orders", "{\"customerCatName\":\"Barsik\",\"items\":" + items(milk, 2, yarn, 3) + "}")
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.orderNumber").isString())
                 .andExpect(jsonPath("$.status").value("NEW"))
+                .andExpect(jsonPath("$.customerCatName").value("Barsik"))
                 .andExpect(jsonPath("$.items.length()").value(2))
                 .andExpect(jsonPath("$.items[0].unitPrice").value(45.50))
                 .andExpect(jsonPath("$.items[0].lineTotal").value(91.00))
@@ -80,7 +81,7 @@ class OrderApiIT extends AbstractApiIT {
 
     @Test
     void create_shouldReturn404AndPersistNothingWhenAnyProductIsMissing() throws Exception {
-        postJson("/api/orders", "{\"items\":" + items(milk, 1, 999998L, 1, 999999L, 1) + "}")
+        postJson("/api/orders", "{\"customerCatName\":\"Barsik\",\"items\":" + items(milk, 1, 999998L, 1, 999999L, 1) + "}")
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.detail").value("Products not found: [999998, 999999]"));
 
