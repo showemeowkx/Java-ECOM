@@ -1,9 +1,11 @@
 openapi: 3.0.3
 info:
   title: Cosmo Cats Intergalactic Marketplace API
-  version: 2.0.0
+  version: 3.0.0
   description: >
     API contract for the Intergalactic Marketplace: products, categories, orders and sales reports.
+    Orders are placed asynchronously: POST /api/orders publishes an Avro `order-placed` event to Kafka
+    and a consumer stores the order shortly after.
     Errors are returned as RFC 7807 problem details (application/problem+json).
 servers:
   - url: http://localhost:8080
@@ -244,10 +246,13 @@ paths:
                   $ref: '#/components/schemas/OrderResponse'
     post:
       tags: [Orders]
-      summary: Place an order
+      summary: Place an order (asynchronous)
       description: >
-        Each line's unit price is taken from the product's current price.
-        The order gets a generated order number (natural id) and status NEW.
+        Validates the products, takes each line's unit price from the product's current price,
+        generates an order number (natural id) and publishes an `order-placed` event to Kafka.
+        The response is sent once the broker has acknowledged the event; the order is stored by
+        the consumer shortly after and then appears at the `Location` URL with status NEW.
+        Until then GET on that URL may return 404.
       requestBody:
         required: true
         content:
@@ -255,16 +260,28 @@ paths:
             schema:
               $ref: '#/components/schemas/OrderRequest'
       responses:
-        '201':
-          description: Order created
+        '202':
+          description: Order accepted and published; it will be stored asynchronously
+          headers:
+            Location:
+              description: URL of the order, available once the consumer has stored it
+              schema:
+                type: string
+                format: uri
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/OrderResponse'
+                $ref: '#/components/schemas/OrderPlacedResponse'
         '400':
           $ref: '#/components/responses/ValidationFailed'
         '404':
-          description: One or more products not found (all missing ids are listed)
+          description: One or more products not found (all missing ids are listed); nothing is published
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: The event could not be published to Kafka; the order was not placed and can be retried
           content:
             application/problem+json:
               schema:
@@ -540,8 +557,12 @@ components:
           maximum: 1000
     OrderRequest:
       type: object
-      required: [items]
+      required: [customerCatName, items]
       properties:
+        customerCatName:
+          type: string
+          maxLength: 100
+          description: Name of the cosmic cat placing the order; surrounding whitespace is trimmed
         items:
           type: array
           minItems: 1
@@ -574,6 +595,8 @@ components:
         orderNumber:
           type: string
           format: uuid
+        customerCatName:
+          type: string
         status:
           $ref: '#/components/schemas/OrderStatus'
         createdAt:
@@ -586,6 +609,24 @@ components:
         totalAmount:
           type: number
           description: Sum of line totals (computed, not stored)
+    OrderPlacedResponse:
+      type: object
+      description: Contents of the published order-placed event
+      properties:
+        orderNumber:
+          type: string
+          format: uuid
+        customerCatName:
+          type: string
+        placedAt:
+          type: string
+          format: date-time
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderItemResponse'
+        totalAmount:
+          type: number
 
     ProductSalesReport:
       type: object
