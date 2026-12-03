@@ -3,6 +3,7 @@ plugins {
     id 'org.springframework.boot' version '3.3.4'
     id 'io.spring.dependency-management' version '1.1.6'
     id 'org.barfuin.gradle.jacocolog' version '3.1.0'
+    id 'com.github.davidmc24.gradle.plugin.avro' version '1.9.1'
 }
 
 group = 'com.example'
@@ -17,6 +18,10 @@ java {
 ext {
     // 1.21.4+ talks to Docker Engine 29+, which rejects the API version older releases request
     set('testcontainers.version', '1.21.4')
+
+    // Confluent Platform 7.7.x is built on Kafka 3.7, matching Spring Boot's kafka-clients
+    confluentVersion = '7.7.1'
+    avroVersion = '1.11.4'
 
     // Minimal Coverage
     minimumCoveragePerFile = 0.9
@@ -34,6 +39,12 @@ configurations {
 
 repositories {
     mavenCentral()
+    maven {
+        url 'https://packages.confluent.io/maven/'
+        content {
+            includeGroup 'io.confluent'
+        }
+    }
 }
 
 apply from: "${rootProject.projectDir}/gradle/test.gradle"
@@ -44,6 +55,9 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-web'
     implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
     implementation 'org.liquibase:liquibase-core'
+    implementation 'org.springframework.kafka:spring-kafka'
+    implementation "org.apache.avro:avro:${avroVersion}"
+    implementation "io.confluent:kafka-avro-serializer:${confluentVersion}"
     runtimeOnly 'org.postgresql:postgresql'
     implementation 'jakarta.validation:jakarta.validation-api:3.1.0'
     implementation 'org.projectlombok:lombok-mapstruct-binding:0.2.0'
@@ -59,6 +73,7 @@ dependencies {
     testImplementation 'org.springframework.security:spring-security-test'
     testImplementation 'org.testcontainers:junit-jupiter'
     testImplementation 'org.testcontainers:postgresql'
+    testImplementation 'org.springframework.kafka:spring-kafka-test'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
     testAnnotationProcessor 'org.projectlombok:lombok:1.18.34'
     testAnnotationProcessor 'org.mapstruct:mapstruct-processor:1.6.2'
