@@ -42,6 +42,7 @@ class OrderRepositoryIT extends AbstractRepositoryIT {
     @Test
     void save_shouldGenerateNaturalIdDefaultsAndCascadeItems() {
         Order order = new Order();
+        order.setCustomerCatName("Barsik");
         OrderItem item = new OrderItem();
         item.setProduct(milk);
         item.setQuantity(2);
@@ -67,6 +68,7 @@ class OrderRepositoryIT extends AbstractRepositoryIT {
 
         assertThat(found.getOrderNumber()).isEqualTo(number);
         assertThat(found.getStatus()).isEqualTo(OrderStatus.PAID);
+        assertThat(found.getCustomerCatName()).isEqualTo("Barsik");
         assertThat(found.getCreatedAt()).isEqualTo(NOW);
         assertThat(found.getItems())
                 .extracting(i -> i.getProduct().getName(), OrderItem::getQuantity)
@@ -136,6 +138,7 @@ class OrderRepositoryIT extends AbstractRepositoryIT {
 
         Order duplicate = new Order();
         duplicate.setOrderNumber(number);
+        duplicate.setCustomerCatName("Murzik");
 
         assertThatThrownBy(() -> orderRepository.saveAndFlush(duplicate))
                 .isInstanceOf(DataIntegrityViolationException.class)
@@ -145,6 +148,7 @@ class OrderRepositoryIT extends AbstractRepositoryIT {
     @Test
     void save_shouldRejectNonPositiveQuantity() {
         Order order = new Order();
+        order.setCustomerCatName("Barsik");
         OrderItem item = new OrderItem();
         item.setProduct(milk);
         item.setQuantity(0);

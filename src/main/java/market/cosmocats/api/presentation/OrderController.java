@@ -1,14 +1,16 @@
 package market.cosmocats.api.presentation;
 
 import jakarta.validation.Valid;
+import market.cosmocats.api.application.dto.OrderPlacedResp;
 import market.cosmocats.api.application.dto.OrderReq;
 import market.cosmocats.api.application.dto.OrderResp;
 import market.cosmocats.api.application.dto.OrderStatusReq;
 import market.cosmocats.api.application.service.OrderService;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
+import java.net.URI;
 import java.util.List;
 import java.util.UUID;
 
@@ -29,8 +31,13 @@ public class OrderController {
     }
 
     @PostMapping
-    public ResponseEntity<OrderResp> createOrder(@Valid @RequestBody OrderReq req) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(orderService.createOrder(req));
+    public ResponseEntity<OrderPlacedResp> placeOrder(@Valid @RequestBody OrderReq req) {
+        OrderPlacedResp placed = orderService.placeOrder(req);
+        URI location = ServletUriComponentsBuilder.fromCurrentRequest()
+                .path("/{orderNumber}")
+                .buildAndExpand(placed.orderNumber)
+                .toUri();
+        return ResponseEntity.accepted().location(location).body(placed);
     }
 
     @GetMapping("/{orderNumber}")

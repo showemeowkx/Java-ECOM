@@ -1,0 +1,16 @@
+databaseChangeLog:
+  - changeSet:
+      id: 005-order-customer-cat-name
+      author: showemeowkx
+      changes:
+        - addColumn:
+            tableName: orders
+            columns:
+              - column:
+                  name: customer_cat_name
+                  type: varchar(100)
+        - addNotNullConstraint:
+            tableName: orders
+            columnName: customer_cat_name
+            columnDataType: varchar(100)
+            defaultNullValue: Unknown cat

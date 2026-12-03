@@ -9,6 +9,7 @@ import java.util.UUID;
 
 public class OrderResp {
     public UUID orderNumber;
+    public String customerCatName;
     public OrderStatus status;
     public Instant createdAt;
     public List<OrderItemResp> items;
