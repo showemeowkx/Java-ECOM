@@ -1,9 +1,11 @@
 package market.cosmocats.api.presentation;
 
 import market.cosmocats.api.application.dto.OrderItemResp;
+import market.cosmocats.api.application.dto.OrderPlacedResp;
 import market.cosmocats.api.application.dto.OrderReq;
 import market.cosmocats.api.application.dto.OrderResp;
 import market.cosmocats.api.application.exception.ConflictException;
+import market.cosmocats.api.application.exception.OrderPublishingException;
 import market.cosmocats.api.application.exception.ResourceNotFoundException;
 import market.cosmocats.api.application.service.OrderService;
 import market.cosmocats.api.domain.OrderStatus;
@@ -31,6 +33,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -39,6 +42,8 @@ class OrderControllerTest {
 
     private static final String ORDERS_URL = "/api/orders";
     private static final UUID ORDER_NUMBER = UUID.fromString("0a662d45-d0c3-46bd-8eba-18eca4e07cf9");
+    private static final String VALID_BODY =
+            "{\"customerCatName\":\"Barsik\",\"items\":[{\"productId\":1,\"quantity\":2}]}";
 
     @Autowired
     private MockMvc mockMvc;
@@ -47,19 +52,34 @@ class OrderControllerTest {
     private OrderService orderService;
 
     @Test
-    void createOrder_shouldReturn201WithOrder() throws Exception {
-        when(orderService.createOrder(any(OrderReq.class))).thenReturn(resp(OrderStatus.NEW));
+    void placeOrder_shouldReturn202WithLocationAndPlacedOrder() throws Exception {
+        when(orderService.placeOrder(any(OrderReq.class))).thenReturn(placed());
 
         mockMvc.perform(post(ORDERS_URL)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"customerCatName\":\"Barsik\",\"items\":[{\"productId\":1,\"quantity\":2}]}"))
-                .andExpect(status().isCreated())
+                        .content(VALID_BODY))
+                .andExpect(status().isAccepted())
+                .andExpect(header().string("Location", "http://localhost/api/orders/" + ORDER_NUMBER))
                 .andExpect(jsonPath("$.orderNumber").value(ORDER_NUMBER.toString()))
-                .andExpect(jsonPath("$.status").value("NEW"))
                 .andExpect(jsonPath("$.customerCatName").value("Barsik"))
-                .andExpect(jsonPath("$.createdAt").value("2026-11-18T21:05:45.804603Z"))
+                .andExpect(jsonPath("$.placedAt").value("2026-12-03T12:00:00.123456Z"))
                 .andExpect(jsonPath("$.items[0].productName").value("Cosmic Milk"))
                 .andExpect(jsonPath("$.totalAmount").value(91.00));
+    }
+
+    @Test
+    void placeOrder_shouldReturn503WhenEventCannotBePublished() throws Exception {
+        when(orderService.placeOrder(any(OrderReq.class)))
+                .thenThrow(new OrderPublishingException("Order x could not be placed, please retry later", null));
+
+        mockMvc.perform(post(ORDERS_URL)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(VALID_BODY))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.status").value(503))
+                .andExpect(jsonPath("$.title").value("Service unavailable"))
+                .andExpect(jsonPath("$.type").value("https://cosmo-cats.market/errors/service-unavailable"))
+                .andExpect(jsonPath("$.detail").value("Order x could not be placed, please retry later"));
     }
 
     @ParameterizedTest(name = "{0}")
@@ -74,7 +94,7 @@ class OrderControllerTest {
             "zero quantity | {\"customerCatName\":\"Barsik\",\"items\":[{\"productId\":1,\"quantity\":0}]}    | Quantity must be at least 1",
             "huge quantity | {\"customerCatName\":\"Barsik\",\"items\":[{\"productId\":1,\"quantity\":1001}]} | Quantity must be at most 1000"
     })
-    void createOrder_shouldReturn400ForInvalidBody(String scenario, String body, String expectedError) throws Exception {
+    void placeOrder_shouldReturn400ForInvalidBody(String scenario, String body, String expectedError) throws Exception {
         mockMvc.perform(post(ORDERS_URL).contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.title").value("Validation failed"))
@@ -84,8 +104,8 @@ class OrderControllerTest {
     }
 
     @Test
-    void createOrder_shouldReturn404WhenProductsMissing() throws Exception {
-        when(orderService.createOrder(any(OrderReq.class)))
+    void placeOrder_shouldReturn404WhenProductsMissing() throws Exception {
+        when(orderService.placeOrder(any(OrderReq.class)))
                 .thenThrow(new ResourceNotFoundException("Products not found: [99]"));
 
         mockMvc.perform(post(ORDERS_URL)
@@ -192,6 +212,23 @@ class OrderControllerTest {
 
         mockMvc.perform(delete(ORDERS_URL + "/" + ORDER_NUMBER))
                 .andExpect(status().isNotFound());
+    }
+
+    private static OrderPlacedResp placed() {
+        OrderItemResp item = new OrderItemResp();
+        item.productId = 1L;
+        item.productName = "Cosmic Milk";
+        item.quantity = 2;
+        item.unitPrice = new BigDecimal("45.50");
+        item.lineTotal = new BigDecimal("91.00");
+
+        OrderPlacedResp resp = new OrderPlacedResp();
+        resp.orderNumber = ORDER_NUMBER;
+        resp.customerCatName = "Barsik";
+        resp.placedAt = Instant.parse("2026-12-03T12:00:00.123456Z");
+        resp.items = List.of(item);
+        resp.totalAmount = new BigDecimal("91.00");
+        return resp;
     }
 
     private static OrderResp resp(OrderStatus status) {

@@ -5,10 +5,16 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.kafka.test.context.EmbeddedKafka;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@SpringBootTest(properties = "spring.liquibase.contexts=test")
+@SpringBootTest(properties = {
+        "spring.liquibase.contexts=test",
+        "spring.kafka.bootstrap-servers=${spring.embedded.kafka.brokers}",
+        "spring.kafka.properties.schema.registry.url=mock://cosmo-cats-context-test"
+})
+@EmbeddedKafka
 @Import(TestcontainersConfiguration.class)
 class CosmoCatsApplicationTests {
 

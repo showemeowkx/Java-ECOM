@@ -1,10 +1,13 @@
 package market.cosmocats.api.application.service;
 
 import market.cosmocats.api.application.dto.OrderItemReq;
+import market.cosmocats.api.application.dto.OrderPlacedResp;
 import market.cosmocats.api.application.dto.OrderReq;
 import market.cosmocats.api.application.dto.OrderResp;
 import market.cosmocats.api.application.exception.ConflictException;
+import market.cosmocats.api.application.exception.OrderPublishingException;
 import market.cosmocats.api.application.exception.ResourceNotFoundException;
+import market.cosmocats.api.application.mapper.OrderEventMapper;
 import market.cosmocats.api.application.mapper.OrderMapper;
 import market.cosmocats.api.application.repository.OrderRepository;
 import market.cosmocats.api.application.repository.ProductRepository;
@@ -13,6 +16,9 @@ import market.cosmocats.api.domain.Order;
 import market.cosmocats.api.domain.OrderItem;
 import market.cosmocats.api.domain.OrderStatus;
 import market.cosmocats.api.domain.Product;
+import market.cosmocats.api.messaging.OrderProducer;
+import market.cosmocats.api.messaging.avro.OrderLine;
+import market.cosmocats.api.messaging.avro.OrderPlacedEvent;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -27,23 +33,29 @@ import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class OrderServiceTest {
 
     private static final UUID ORDER_NUMBER = UUID.randomUUID();
+    private static final Instant NOW = Instant.parse("2026-12-03T12:00:00.123456Z");
 
     @Mock
     private OrderRepository orderRepository;
@@ -53,6 +65,15 @@ class OrderServiceTest {
 
     @Spy
     private OrderMapper orderMapper = new OrderMapper();
+
+    @Spy
+    private OrderEventMapper orderEventMapper = new OrderEventMapper();
+
+    @Mock
+    private OrderProducer orderProducer;
+
+    @Spy
+    private Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
 
     @InjectMocks
     private OrderService orderService;
@@ -69,45 +90,62 @@ class OrderServiceTest {
     }
 
     @Nested
-    @DisplayName("createOrder")
-    class CreateOrder {
+    @DisplayName("placeOrder")
+    class PlaceOrder {
 
         @Test
-        void shouldCreateItemsWithCurrentPricesAndReturnTotal() {
+        void shouldPublishEventWithCurrentPricesAndReturnIt() {
             when(productRepository.findAllById(anyCollection())).thenReturn(List.of(milk, toy));
-            when(orderRepository.saveAndFlush(any(Order.class))).thenAnswer(inv -> {
-                Order o = inv.getArgument(0);
-                o.setOrderNumber(ORDER_NUMBER);
-                o.setStatus(OrderStatus.NEW);
-                return o;
-            });
 
-            OrderResp resp = orderService.createOrder(req(item(1L, 2), item(2L, 3)));
+            OrderPlacedResp resp = orderService.placeOrder(req(item(1L, 2), item(2L, 3)));
 
-            ArgumentCaptor<Order> captor = ArgumentCaptor.forClass(Order.class);
-            verify(orderRepository).saveAndFlush(captor.capture());
-            Order saved = captor.getValue();
-            assertThat(saved.getCustomerCatName()).isEqualTo("Barsik");
-            assertThat(saved.getItems()).hasSize(2);
-            assertThat(saved.getItems()).allSatisfy(i -> assertThat(i.getOrder()).isSameAs(saved));
-            assertThat(saved.getItems().get(0).getUnitPrice()).isEqualByComparingTo("45.50");
+            ArgumentCaptor<OrderPlacedEvent> captor = ArgumentCaptor.forClass(OrderPlacedEvent.class);
+            verify(orderProducer).sendOrder(captor.capture());
+            OrderPlacedEvent event = captor.getValue();
+            assertThat(UUID.fromString(event.getOrderNumber())).isEqualTo(resp.orderNumber);
+            assertThat(event.getCustomerCatName()).isEqualTo("Barsik");
+            assertThat(event.getPlacedAt()).isEqualTo(NOW);
+            assertThat(event.getItems())
+                    .extracting(OrderLine::getProductId, OrderLine::getProductName, OrderLine::getQuantity)
+                    .containsExactly(tuple(1L, "Cosmic Milk", 2), tuple(2L, "Star Toy", 3));
+            assertThat(event.getItems().get(0).getUnitPrice()).isEqualByComparingTo("45.50");
+            assertThat(event.getTotalAmount()).isEqualTo(new BigDecimal("121.00"));
 
-            assertThat(resp.orderNumber).isEqualTo(ORDER_NUMBER);
-            assertThat(resp.status).isEqualTo(OrderStatus.NEW);
             assertThat(resp.customerCatName).isEqualTo("Barsik");
+            assertThat(resp.placedAt).isEqualTo(NOW);
             assertThat(resp.items).extracting(i -> i.productName).containsExactly("Cosmic Milk", "Star Toy");
             assertThat(resp.items.get(0).lineTotal).isEqualByComparingTo("91.00");
             assertThat(resp.totalAmount).isEqualByComparingTo("121.00");
+            verifyNoInteractions(orderRepository);
         }
 
         @Test
-        void shouldThrowWithAllMissingIdsAndNotSave() {
+        void shouldGenerateNewOrderNumberForEveryOrder() {
             when(productRepository.findAllById(anyCollection())).thenReturn(List.of(milk));
 
-            assertThatThrownBy(() -> orderService.createOrder(req(item(1L, 1), item(99L, 1), item(98L, 1))))
+            UUID first = orderService.placeOrder(req(item(1L, 1))).orderNumber;
+            UUID second = orderService.placeOrder(req(item(1L, 1))).orderNumber;
+
+            assertThat(first).isNotEqualTo(second);
+        }
+
+        @Test
+        void shouldThrowWithAllMissingIdsAndNotPublish() {
+            when(productRepository.findAllById(anyCollection())).thenReturn(List.of(milk));
+
+            assertThatThrownBy(() -> orderService.placeOrder(req(item(1L, 1), item(99L, 1), item(98L, 1))))
                     .isInstanceOf(ResourceNotFoundException.class)
                     .hasMessage("Products not found: [98, 99]");
-            verify(orderRepository, never()).saveAndFlush(any());
+            verifyNoInteractions(orderProducer);
+        }
+
+        @Test
+        void shouldPropagatePublishingFailure() {
+            when(productRepository.findAllById(anyCollection())).thenReturn(List.of(milk));
+            doThrow(new OrderPublishingException("down", null)).when(orderProducer).sendOrder(any());
+
+            assertThatThrownBy(() -> orderService.placeOrder(req(item(1L, 1))))
+                    .isInstanceOf(OrderPublishingException.class);
         }
     }
 

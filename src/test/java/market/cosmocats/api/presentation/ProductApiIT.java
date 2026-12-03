@@ -123,7 +123,7 @@ class ProductApiIT extends AbstractApiIT {
     @Test
     void delete_shouldReturn409WhenProductIsInAnOrder() throws Exception {
         long milk = createProduct("Star Milk", "45.50", food);
-        createOrder("[{\"productId\":" + milk + ",\"quantity\":1}]");
+        saveOrder("[{\"productId\":" + milk + ",\"quantity\":1}]");
 
         mockMvc.perform(delete("/api/products/" + milk)).andExpect(status().isConflict());
 

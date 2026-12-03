@@ -2,6 +2,11 @@ package market.cosmocats.api.presentation;
 
 import com.jayway.jsonpath.JsonPath;
 import market.cosmocats.api.TestcontainersConfiguration;
+import market.cosmocats.api.application.repository.OrderRepository;
+import market.cosmocats.api.application.repository.ProductRepository;
+import market.cosmocats.api.domain.Order;
+import market.cosmocats.api.domain.OrderItem;
+import market.cosmocats.api.domain.Product;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -9,14 +14,24 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.kafka.test.context.EmbeddedKafka;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.util.List;
+import java.util.Map;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest(properties = "spring.liquibase.contexts=test")
+@SpringBootTest(properties = {
+        "spring.liquibase.contexts=test",
+        "spring.kafka.bootstrap-servers=${spring.embedded.kafka.brokers}",
+        "spring.kafka.properties.schema.registry.url=mock://cosmo-cats-api-it"
+})
+@EmbeddedKafka
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
 abstract class AbstractApiIT {
@@ -26,6 +41,15 @@ abstract class AbstractApiIT {
 
     @Autowired
     protected JdbcTemplate jdbc;
+
+    @Autowired
+    private TransactionTemplate transactionTemplate;
+
+    @Autowired
+    private OrderRepository orderRepository;
+
+    @Autowired
+    private ProductRepository productRepository;
 
     @BeforeEach
     void cleanDatabase() {
@@ -45,11 +69,25 @@ abstract class AbstractApiIT {
                 "{\"name\":\"" + name + "\",\"price\":" + price + ",\"categoryId\":" + categoryId + "}"), "$.id");
     }
 
-    protected String createOrder(String itemsJson) throws Exception {
-        String body = postJson("/api/orders", "{\"customerCatName\":\"Barsik\",\"items\":" + itemsJson + "}")
-                .andExpect(status().isCreated())
-                .andReturn().getResponse().getContentAsString();
-        return JsonPath.read(body, "$.orderNumber");
+    /**
+     * Stores an order straight in the database, bypassing Kafka, for tests that only need
+     * an existing order (reads, status changes, reports). itemsJson: [{"productId":1,"quantity":2}].
+     */
+    protected String saveOrder(String itemsJson) {
+        List<Map<String, Object>> items = JsonPath.read(itemsJson, "$");
+        return transactionTemplate.execute(status -> {
+            Order order = new Order();
+            order.setCustomerCatName("Barsik");
+            for (Map<String, Object> line : items) {
+                Product product = productRepository.findById(((Number) line.get("productId")).longValue()).orElseThrow();
+                OrderItem item = new OrderItem();
+                item.setProduct(product);
+                item.setQuantity(((Number) line.get("quantity")).intValue());
+                item.setUnitPrice(product.getPrice());
+                order.addItem(item);
+            }
+            return orderRepository.save(order).getOrderNumber().toString();
+        });
     }
 
     protected void setStatus(String orderNumber, String status) throws Exception {

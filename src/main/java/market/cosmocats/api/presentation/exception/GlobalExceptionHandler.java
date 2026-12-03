@@ -2,6 +2,7 @@ package market.cosmocats.api.presentation.exception;
 
 import market.cosmocats.api.application.exception.BadRequestException;
 import market.cosmocats.api.application.exception.ConflictException;
+import market.cosmocats.api.application.exception.OrderPublishingException;
 import market.cosmocats.api.application.exception.ResourceNotFoundException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -68,6 +69,15 @@ public class GlobalExceptionHandler {
         ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
         problemDetail.setType(URI.create("https://cosmo-cats.market/errors/conflict"));
         problemDetail.setTitle("Conflict");
+        problemDetail.setInstance(URI.create(request.getRequestURI()));
+        return problemDetail;
+    }
+
+    @ExceptionHandler(OrderPublishingException.class)
+    public ProblemDetail handleOrderPublishing(OrderPublishingException ex, HttpServletRequest request) {
+        ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage());
+        problemDetail.setType(URI.create("https://cosmo-cats.market/errors/service-unavailable"));
+        problemDetail.setTitle("Service unavailable");
         problemDetail.setInstance(URI.create(request.getRequestURI()));
         return problemDetail;
     }

@@ -1,20 +1,26 @@
 package market.cosmocats.api.application.service;
 
 import market.cosmocats.api.application.dto.OrderItemReq;
+import market.cosmocats.api.application.dto.OrderPlacedResp;
 import market.cosmocats.api.application.dto.OrderReq;
 import market.cosmocats.api.application.dto.OrderResp;
 import market.cosmocats.api.application.exception.ConflictException;
 import market.cosmocats.api.application.exception.ResourceNotFoundException;
+import market.cosmocats.api.application.mapper.OrderEventMapper;
 import market.cosmocats.api.application.mapper.OrderMapper;
 import market.cosmocats.api.application.repository.OrderRepository;
 import market.cosmocats.api.application.repository.ProductRepository;
 import market.cosmocats.api.domain.Order;
-import market.cosmocats.api.domain.OrderItem;
 import market.cosmocats.api.domain.OrderStatus;
 import market.cosmocats.api.domain.Product;
+import market.cosmocats.api.messaging.OrderProducer;
+import market.cosmocats.api.messaging.avro.OrderPlacedEvent;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
+import java.time.temporal.ChronoUnit;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
@@ -32,31 +38,40 @@ public class OrderService {
     private final OrderRepository orderRepository;
     private final ProductRepository productRepository;
     private final OrderMapper orderMapper;
+    private final OrderEventMapper orderEventMapper;
+    private final OrderProducer orderProducer;
+    private final Clock clock;
 
     public OrderService(OrderRepository orderRepository,
                         ProductRepository productRepository,
-                        OrderMapper orderMapper) {
+                        OrderMapper orderMapper,
+                        OrderEventMapper orderEventMapper,
+                        OrderProducer orderProducer,
+                        Clock clock) {
         this.orderRepository = orderRepository;
         this.productRepository = productRepository;
         this.orderMapper = orderMapper;
+        this.orderEventMapper = orderEventMapper;
+        this.orderProducer = orderProducer;
+        this.clock = clock;
     }
 
-    @Transactional
-    public OrderResp createOrder(OrderReq req) {
+    /**
+     * Validates the order against current products and publishes an order-placed event.
+     * Nothing is written here: OrderConsumer persists the order when it reads the event.
+     * Runs without a transaction so no DB connection is held while waiting for Kafka.
+     */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public OrderPlacedResp placeOrder(OrderReq req) {
         Map<Long, Product> products = findProducts(req.items);
-
-        Order order = new Order();
-        order.setCustomerCatName(req.customerCatName.trim());
-        for (OrderItemReq itemReq : req.items) {
-            Product product = products.get(itemReq.productId);
-            OrderItem item = new OrderItem();
-            item.setProduct(product);
-            item.setQuantity(itemReq.quantity);
-            item.setUnitPrice(product.getPrice());
-            order.addItem(item);
-        }
-
-        return orderMapper.toDto(orderRepository.saveAndFlush(order));
+        OrderPlacedEvent event = orderEventMapper.toEvent(
+                UUID.randomUUID(),
+                req.customerCatName.trim(),
+                clock.instant().truncatedTo(ChronoUnit.MICROS),
+                req.items,
+                products);
+        orderProducer.sendOrder(event);
+        return orderEventMapper.toResp(event);
     }
 
     public List<OrderResp> getAllOrders() {
